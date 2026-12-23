@@ -1,0 +1,57 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Mon suivi"><title>Mon suivi</title>
+<style>
+:root{--bg:#f5f5f7;--c:#fff;--t:#1d1d1f;--m:#6e6e73;--a:#1f7a5a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--c:#1c1c1e;--t:#f5f5f7;--m:#98989d;--a:#4cc79a;color-scheme:dark}}
+body{margin:0;font:16px -apple-system,sans-serif;background:var(--bg);color:var(--t);padding:env(safe-area-inset-top) 16px 90px}
+.c{background:var(--c);border-radius:16px;padding:14px;margin:12px 0}
+input,select,button{font:inherit;box-sizing:border-box;width:100%;padding:10px;margin:4px 0;border-radius:10px;border:1px solid #8884;background:var(--c);color:var(--t)}
+button{background:var(--a);border:0;color:var(--bg)}
+.r{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0}.r button{width:auto}
+img{width:48px;height:48px;object-fit:contain}small{color:var(--m)}b.big{font-size:40px}progress{width:100%;accent-color:var(--a)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--c);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{background:none;color:var(--m)}nav .on{color:var(--a);font-weight:600}
+</style></head><body><main id="v"></main><nav id="n"></nav>
+<script>
+const $=i=>document.getElementById(i),num=i=>parseFloat(String($(i).value).replace(',','.'))||0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let D={p:null,log:[],fav:[],sets:[],macros:{}};try{D=Object.assign(D,JSON.parse(localStorage.suivi||'{}'))}catch(e){}
+const save=()=>{try{localStorage.suivi=JSON.stringify(D)}catch(e){alert('Enregistrement impossible')}};
+const day=()=>new Date().toLocaleDateString('fr-FR');
+let cat=[],tab='Accueil',found=[],sel=null;
+fetch('catalogue.json').then(r=>r.json()).then(j=>{cat=j.produits;if(tab=='Repas')show()}).catch(()=>{});
+function goals(){const p=D.p;if(!p)return null;
+const k=Math.round((10*p.poids+6.25*p.taille-5*p.age+(p.sexe=='H'?5:-161))*p.act+ +p.obj);
+const prot=Math.round(1.8*p.poids),lip=Math.round(p.poids);
+return{kcal:k,prot,lip,glu:Math.max(0,Math.round((k-4*prot-9*lip)/4))}}
+const field=(id,l,v='')=>`<label><small>${l}</small><input id="${id}" inputmode="decimal" value="${esc(v)}"></label>`;
+const opt=(v,l,s)=>`<option value="${v}" ${v==s?'selected':''}>${l}</option>`;
+const views={
+Accueil(){const g=goals(),today=D.log.filter(x=>x.d==day());if(!g)return'<h1>Bienvenue</h1><div class="c">Commence par remplir ton profil.</div>';
+const s=k=>Math.round(today.reduce((a,x)=>a+x[k],0));
+return`<h1>Aujourd'hui</h1><div class="c"><b class="big">${s('kcal')}</b> / ${g.kcal} kcal</div><div class="c">`+[['prot','Protéines'],['glu','Glucides'],['lip','Lipides']].map(([k,l])=>`<p>${l} ${s(k)} / ${g[k]} g<progress max="${g[k]}" value="${s(k)}"></progress></p>`).join('')+'</div><div class="c">'+(today.map(x=>`<div class="r"><span>${esc(x.n)}<br><small>${x.g} g, ${Math.round(x.kcal)} kcal</small></span><button onclick="del(${x.id})">Retirer</button></div>`).join('')||'Aucun repas noté.')+'</div>'},
+Repas(){return`<h1>Repas</h1><input placeholder="Chercher chez Mercadona (en espagnol)" oninput="search(this.value)"><div id="res">${cat.length?'':'<small>Catalogue pas encore chargé. La saisie manuelle fonctionne.</small>'}</div><div id="add">${form()}</div>`+(D.fav.length?'<div class="c">Favoris'+D.fav.map((f,i)=>`<div class="r"><span>${esc(f.n)}</span><button onclick="pick(D.fav[${i}])">Choisir</button></div>`).join('')+'</div>':'')},
+Sport(){const names=[...new Set(D.sets.map(s=>s.n))];return`<h1>Sport</h1><div class="c"><input id="en" list="ex" placeholder="Exercice ou sport" onchange="last()"><datalist id="ex">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><small id="lst"></small>${field('es','Séries')}${field('er','Répétitions')}${field('ek','Charge (kg)')}${field('ed','Durée (min)')}<button onclick="addSet()">Enregistrer</button></div><div class="c">`+D.sets.slice(-20).reverse().map(s=>`<div class="r"><span>${esc(s.n)}<br><small>${s.d} : ${desc(s)}</small></span></div>`).join('')+'</div>'},
+Profil(){const p=D.p||{sexe:'H',act:1.55,obj:0};return`<h1>Profil</h1><div class="c">${field('age','Âge',p.age)}${field('taille','Taille (cm)',p.taille)}${field('poids','Poids (kg)',p.poids)}<select id="sexe">${opt('H','Homme',p.sexe)+opt('F','Femme',p.sexe)}</select><select id="act">${opt(1.4,'Peu actif',p.act)+opt(1.55,'Actif',p.act)+opt(1.75,'Très actif',p.act)}</select><select id="obj">${opt(0,'Maintien',p.obj)+opt(300,'Prise de masse',p.obj)+opt(-300,'Sèche',p.obj)}</select><button onclick="prof()">Enregistrer</button></div><button onclick="exp()">Exporter mes données</button>`}};
+const form=()=>{const s=sel||{};return`<div class="c">${s.img?`<div class="r"><img src="${esc(s.img)}" alt=""><span>${esc(s.prix)} €</span></div>`:''}<label><small>Aliment</small><input id="fn" value="${esc(s.n)}"></label>${field('fg','Quantité (g ou ml)',100)}<small>Valeurs pour 100 g, à vérifier sur l'emballage</small>${field('fk','Calories',s.kcal)}${field('fp','Protéines',s.prot)}${field('fc','Glucides',s.glu)}${field('fl','Lipides',s.lip)}<button onclick="addFood(0)">Ajouter au journal</button><button onclick="addFood(1)">Ajouter et mettre en favori</button></div>`};
+function search(q){const w=q.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').split(' ');
+found=q.length<3?[]:cat.filter(p=>{const n=p.n.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');return w.every(x=>n.includes(x))}).slice(0,15);
+$('res').innerHTML=found.map((p,i)=>`<div class="c r"><img src="${esc(p.img)}" alt=""><span>${esc(p.n)}<br><small>${esc(p.prix)} €</small></span><button onclick="pick(found[${i}])">Choisir</button></div>`).join('')}
+async function pick(p){sel={...p,...D.macros[p.n]};$('add').innerHTML=form();$('add').scrollIntoView();
+if(sel.kcal==null&&p.ean)try{const j=await(await fetch(`https://world.openfoodfacts.org/api/v2/product/${p.ean}.json?fields=nutriments`)).json(),m=j.product.nutriments;
+if(sel.n!=p.n)return;Object.assign(sel,{kcal:m['energy-kcal_100g'],prot:m.proteins_100g,glu:m.carbohydrates_100g,lip:m.fat_100g});$('add').innerHTML=form()}catch(e){}}
+function addFood(f){const n=$('fn').value.trim(),g=num('fg');if(!n||!g||!$('fk').value)return alert('Remplis le nom, la quantité et les calories');
+const m={kcal:num('fk'),prot:num('fp'),glu:num('fc'),lip:num('fl')};D.macros[n]=m;
+const e={id:Date.now(),d:day(),n,g};for(const k in m)e[k]=m[k]*g/100;D.log.push(e);
+if(f&&!D.fav.some(x=>x.n==n))D.fav.push({n,img:sel?.img,prix:sel?.prix});save();sel=null;go('Accueil')}
+function del(id){D.log=D.log.filter(x=>x.id!=id);save();show()}
+const desc=s=>[s.s&&s.r?`${s.s} x ${s.r}`:'',s.k?s.k+' kg':'',s.m?s.m+' min':''].filter(Boolean).join(', ');
+function last(){const s=D.sets.findLast(x=>x.n==$('en').value.trim());$('lst').textContent=s?`Dernière fois (${s.d}) : ${desc(s)}`:''}
+function addSet(){const n=$('en').value.trim();if(!n)return;D.sets.push({d:day(),n,s:num('es'),r:num('er'),k:num('ek'),m:num('ed')});save();show()}
+function prof(){const p={age:num('age'),taille:num('taille'),poids:num('poids'),sexe:$('sexe').value,act:+$('act').value,obj:+$('obj').value};if(!p.age||!p.taille||!p.poids)return alert('Remplis âge, taille et poids');D.p=p;save();go('Accueil')}
+function exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='mon-suivi.json';a.click()}
+function show(){$('v').innerHTML=views[tab]();$('n').innerHTML=Object.keys(views).map(k=>`<button class="${k==tab?'on':''}" onclick="go('${k}')">${k}</button>`).join('')}
+function go(t){tab=t;sel=null;show();scrollTo(0,0)}
+show();
+</script></body></html>
